@@ -25,6 +25,7 @@ from crack_tcaptcha.exceptions import NetworkError
 from crack_tcaptcha.models import (
     BgElemCfg,
     FgElem,
+    InsElem,
     PowConfig,
     PrehandleResp,
     SelectRegion,
@@ -57,6 +58,15 @@ def _origin_of(url: str) -> str:
     if not parsed.scheme or not parsed.netloc:
         return ""
     return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _pair(raw: Any, first: str, second: str) -> tuple[int, int]:
+    """Read a coordinate/size pair from either a dict or a 2-item list."""
+    if isinstance(raw, dict):
+        return int(raw.get(first, 0)), int(raw.get(second, 0))
+    if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+        return int(raw[0]), int(raw[1])
+    return 0, 0
 
 
 def _resolve_emulation(name: str) -> Emulation:
@@ -210,10 +220,22 @@ class TCaptchaClient:
         for elem in dyn.get("fg_elem_list", []):
             fg_list.append(
                 FgElem(
-                    elem_id=elem["elem_id"],
-                    sprite_pos=(elem["sprite_pos"]["x"], elem["sprite_pos"]["y"]),
-                    size_2d=(elem["size_2d"]["width"], elem["size_2d"]["height"]),
-                    init_pos=(elem["init_pos"]["x"], elem["init_pos"]["y"]),
+                    elem_id=elem.get("elem_id", elem.get("id", len(fg_list) + 1)),
+                    sprite_pos=_pair(elem.get("sprite_pos"), "x", "y"),
+                    size_2d=_pair(elem.get("size_2d"), "width", "height"),
+                    init_pos=_pair(elem.get("init_pos"), "x", "y"),
+                    type=elem.get("type", ""),
+                    move_cfg=elem.get("move_cfg"),
+                )
+            )
+
+        ins_list: list[InsElem] = []
+        for elem in dyn.get("ins_elem_cfg", []):
+            ins_list.append(
+                InsElem(
+                    elem_id=elem.get("elem_id", elem.get("id", len(ins_list) + 1)),
+                    sprite_pos=_pair(elem.get("sprite_pos"), "x", "y"),
+                    size_2d=_pair(elem.get("size_2d"), "width", "height"),
                 )
             )
 
@@ -255,6 +277,8 @@ class TCaptchaClient:
                 height=bg_h,
             ),
             fg_elem_list=fg_list,
+            ins_elem_cfg=ins_list,
+            sprite_url=dyn.get("sprite_url", ""),
             pow_cfg=pow_cfg,
             tdc_path=comm.get("tdc_path", ""),
             instruction=instruction,

@@ -25,12 +25,27 @@ class TCaptchaType(str, Enum):  # noqa: UP042  # str+Enum kept for pydantic v2 /
 
 
 class FgElem(BaseModel):
-    """One foreground element from ``dyn_show_info.fg_elem_list``."""
+    """One foreground element from ``dyn_show_info.fg_elem_list``.
+
+    Slider challenges include extra entries (a background strip, the draggable
+    piece, and a slider track). ``type`` and ``move_cfg`` let the slider
+    pipeline tell the draggable piece apart from the other elements.
+    """
 
     elem_id: int
     sprite_pos: tuple[int, int]
     size_2d: tuple[int, int]
     init_pos: tuple[int, int]
+    type: str = ""
+    move_cfg: dict[str, Any] | None = None
+
+
+class InsElem(BaseModel):
+    """One hint element from ``dyn_show_info.ins_elem_cfg`` (icon-click strip)."""
+
+    elem_id: int
+    sprite_pos: tuple[int, int]
+    size_2d: tuple[int, int]
 
 
 class SelectRegion(BaseModel):
@@ -55,6 +70,8 @@ class PrehandleResp(BaseModel):
     sess: str
     bg_elem_cfg: BgElemCfg
     fg_elem_list: list[FgElem] = []
+    ins_elem_cfg: list[InsElem] = []
+    sprite_url: str = ""
     pow_cfg: PowConfig
     tdc_path: str = ""
     # click_image_uncheck fields

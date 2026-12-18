@@ -19,40 +19,78 @@ from crack_tcaptcha.trajectory import generate_click_trajectory, merge_trajector
 log = logging.getLogger(__name__)
 
 
-def solve_one_attempt(
-    client: TCaptchaClient,
-    pre: PrehandleResp,
-    tdc_provider: TDCProvider,
-) -> VerifyResp:
-    """Execute one icon_click attempt. Raises SolveError when fg_elem_list missing."""
-    if not pre.fg_elem_list:
-        raise SolveError("icon_click: prehandle has no fg_elem_list")
-
-    bg_bytes = client.get_image(pre.bg_elem_cfg.img_url)
-    fg_url = client.get_fg_image_url(pre.bg_elem_cfg.img_url)
-    fg_bytes = client.get_image(fg_url)
-
-    # Crop each hint icon from the fg sprite for matching.
+def _hint_images_from_ins(pre: PrehandleResp, fg_bytes: bytes) -> list[bytes]:
+    """Crop hint icons from the fg sprite using ``ins_elem_cfg``."""
     fg_img = Image.open(io.BytesIO(fg_bytes))
-    hint_images: list[bytes] = []
-    for elem in pre.fg_elem_list:
+    crops: list[bytes] = []
+    for elem in pre.ins_elem_cfg:
         px, py = elem.sprite_pos
         pw, ph = elem.size_2d
         crop = fg_img.crop((px, py, px + pw, py + ph))
         buf = io.BytesIO()
         crop.save(buf, "PNG")
-        hint_images.append(buf.getvalue())
+        crops.append(buf.getvalue())
+    if len(crops) == 1:
+        # A single ins_elem_cfg entry usually describes the whole hint strip
+        # (e.g. 170x50 with 3 icons); split it by blank columns.
+        from crack_tcaptcha._legacy.icon_match import split_hint_strip
 
-    # ddddocr-based matcher lives in the legacy solver module. Import lazily
-    # so the package still loads when ddddocr is not installed.
-    try:
-        from crack_tcaptcha._legacy.icon_match import match_icons
-    except ImportError as e:
-        raise SolveError("icon_click requires ddddocr: `uv sync --extra icon-click`") from e
+        split = split_hint_strip(crops[0])
+        if split:
+            return split
+    return crops
 
-    click_coords = match_icons(bg_bytes, hint_images)
-    if len(click_coords) != len(pre.fg_elem_list):
-        raise SolveError(f"icon_click expected {len(pre.fg_elem_list)} matches, got {len(click_coords)}")
+
+def solve_one_attempt(
+    client: TCaptchaClient,
+    pre: PrehandleResp,
+    tdc_provider: TDCProvider,
+) -> VerifyResp:
+    """Execute one icon_click attempt. Raises SolveError when hints missing."""
+    if not pre.fg_elem_list and not pre.ins_elem_cfg:
+        raise SolveError("icon_click: prehandle has no fg_elem_list")
+
+    bg_bytes = client.get_image(pre.bg_elem_cfg.img_url)
+
+    if pre.ins_elem_cfg:
+        # 2.0 icon-click: hints live in a sprite strip described by
+        # ins_elem_cfg / sprite_url; background icons are rotated.
+        sprite_url = pre.sprite_url or client.get_fg_image_url(pre.bg_elem_cfg.img_url)
+        fg_bytes = client.get_image(sprite_url)
+        hint_images = _hint_images_from_ins(pre, fg_bytes)
+        try:
+            from crack_tcaptcha._legacy.icon_match import match_icons_rotated
+        except ImportError as e:
+            raise SolveError("icon_click requires ddddocr: `uv sync --extra icon-click`") from e
+        click_coords = match_icons_rotated(bg_bytes, hint_images)
+        expected = len(hint_images)
+    else:
+        fg_url = client.get_fg_image_url(pre.bg_elem_cfg.img_url)
+        fg_bytes = client.get_image(fg_url)
+
+        # Crop each hint icon from the fg sprite for matching.
+        fg_img = Image.open(io.BytesIO(fg_bytes))
+        hint_images = []
+        for elem in pre.fg_elem_list:
+            px, py = elem.sprite_pos
+            pw, ph = elem.size_2d
+            crop = fg_img.crop((px, py, px + pw, py + ph))
+            buf = io.BytesIO()
+            crop.save(buf, "PNG")
+            hint_images.append(buf.getvalue())
+
+        # ddddocr-based matcher lives in the legacy solver module. Import lazily
+        # so the package still loads when ddddocr is not installed.
+        try:
+            from crack_tcaptcha._legacy.icon_match import match_icons
+        except ImportError as e:
+            raise SolveError("icon_click requires ddddocr: `uv sync --extra icon-click`") from e
+
+        click_coords = match_icons(bg_bytes, hint_images)
+        expected = len(pre.fg_elem_list)
+
+    if len(click_coords) != expected:
+        raise SolveError(f"icon_click expected {expected} matches, got {len(click_coords)}")
 
     pow_answer, pow_calc_time = solve_pow(
         pre.pow_cfg.prefix,

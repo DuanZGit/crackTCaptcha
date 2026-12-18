@@ -105,6 +105,27 @@ class SliderSolver:
         return float((patch_centered * piece_centered).sum() / (patch_norm * piece_norm))
 
 
+def pick_slider_piece(elems: list[FgElem]) -> FgElem:
+    """Pick the draggable piece out of ``fg_elem_list``.
+
+    Real slider responses include several elements: a background strip, the
+    draggable piece (with ``move_cfg`` and a non-slider ``type``), and the
+    slider track (``type == "slider"``). The first element is not always the
+    piece, so prefer the element carrying ``move_cfg`` and fall back to the
+    first non-track element.
+    """
+    for elem in elems:
+        if elem.move_cfg is not None and elem.type != "slider":
+            return elem
+    for elem in elems:
+        if elem.move_cfg is not None:
+            return elem
+    for elem in elems:
+        if elem.type != "slider":
+            return elem
+    return elems[0]
+
+
 def solve_one_attempt(
     client: TCaptchaClient,
     pre: PrehandleResp,
@@ -118,7 +139,7 @@ def solve_one_attempt(
     fg_url = client.get_fg_image_url(pre.bg_elem_cfg.img_url)
     fg_bytes = client.get_image(fg_url)
 
-    piece = pre.fg_elem_list[0]
+    piece = pick_slider_piece(pre.fg_elem_list)
     solver = SliderSolver()
     target_x, target_y, ncc = solver.solve(bg_bytes, fg_bytes, piece)
     log.info("slide NCC: target=(%d,%d) ncc=%.4f", target_x, target_y, ncc)
@@ -154,4 +175,4 @@ def solve_one_attempt(
     )
 
 
-__all__ = ["solve_one_attempt", "SliderSolver"]
+__all__ = ["solve_one_attempt", "pick_slider_piece", "SliderSolver"]

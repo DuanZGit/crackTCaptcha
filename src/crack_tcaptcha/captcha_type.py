@@ -39,17 +39,34 @@ def _is_slide(dyn: dict[str, Any]) -> bool:
     return "fg_binding_list" in dyn
 
 
-def _has_pos_click_instruction(dyn: dict[str, Any]) -> bool:
+def _is_pos_click(dyn: dict[str, Any]) -> bool:
     click = dyn.get("bg_elem_cfg", {}).get("click_cfg", {})
     if "DynAnswerType_POS" not in click.get("data_type", []):
         return False
+    return dyn.get("instruction", "").startswith("请依次点击")
+
+
+def _instruction_target_chars(dyn: dict[str, Any]) -> str:
+    instr = dyn.get("instruction", "")
+    after = instr.split("：", 1)[1] if "：" in instr else ""
+    return after.strip()
+
+
+def _is_icon_click_ins_elem(dyn: dict[str, Any]) -> bool:
+    """2.0 icon-click: POS answer + hint strip in ``ins_elem_cfg``.
+
+    Instruction is ``请依次点击：`` with no inline chars; the hint icons are
+    delivered as a sprite strip (``sprite_url``) described by ``ins_elem_cfg``.
+    """
+    return _is_pos_click(dyn) and bool(dyn.get("ins_elem_cfg"))
+
+
+def _has_pos_click_instruction(dyn: dict[str, Any]) -> bool:
+    if not _is_pos_click(dyn):
+        return False
     if "ins_elem_cfg" in dyn:
         return False
-    instr = dyn.get("instruction", "")
-    if not instr.startswith("请依次点击"):
-        return False
-    after = instr.split("：", 1)[1] if "：" in instr else ""
-    return bool(after.strip())
+    return bool(_instruction_target_chars(dyn))
 
 
 def _is_word_click(dyn: dict[str, Any]) -> bool:
@@ -74,6 +91,7 @@ _RULES: tuple[_TypeRule, ...] = (
     _TypeRule("image_select_show_type", "image_select", _is_image_select_show_type),
     _TypeRule("image_select_uc", "image_select", _is_image_select_uc),
     _TypeRule("slide_fg_binding", "slide", _is_slide),
+    _TypeRule("icon_click_ins_elem", "icon_click", _is_icon_click_ins_elem),
     _TypeRule("word_click_pos", "word_click", _is_word_click),
     _TypeRule("icon_click_pos", "icon_click", _is_icon_click),
 )

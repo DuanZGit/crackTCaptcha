@@ -143,3 +143,64 @@ class TestIconClickSolve:
         assert kwargs["pow_calc_time"] == 2
         assert kwargs["collect"] == "c"
         assert kwargs["eks"] == "e"
+
+
+def _strip_png(w: int = 60, h: int = 20) -> bytes:
+    arr = np.full((h, w), 255, dtype=np.uint8)
+    arr[4:16, 4:18] = 0
+    arr[4:16, 34:50] = 0
+    buf = io.BytesIO()
+    Image.fromarray(arr, "L").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _make_ins_pre() -> PrehandleResp:
+    from crack_tcaptcha.models import InsElem
+
+    return PrehandleResp(
+        sess="sess_x",
+        bg_elem_cfg=BgElemCfg(img_url="/bg?x=1", width=300, height=200),
+        ins_elem_cfg=[InsElem(elem_id=1, sprite_pos=(0, 0), size_2d=(60, 20))],
+        sprite_url="/sprite?x=0",
+        pow_cfg=PowConfig(prefix="p_", target_md5="d" * 32),
+        tdc_path="/tdc.js",
+    )
+
+
+class TestIconStripSolve:
+    def test_ins_elem_strip_splits_hints_and_matches_rotated(self, monkeypatch, stub_pow, stub_tdc_url):
+        pre = _make_ins_pre()
+        client = MagicMock()
+        client.get_image.side_effect = [_png_bytes(300, 200), _strip_png()]
+        client.verify.return_value = VerifyResp(ok=True, ticket="T", randstr="R")
+        tdc = _make_tdc()
+
+        captured = {}
+
+        def fake_match(bg, hints):
+            captured["n_hints"] = len(hints)
+            return [(10, 20), (100, 50)]
+
+        monkeypatch.setattr("crack_tcaptcha._legacy.icon_match.match_icons_rotated", fake_match)
+
+        resp = solve_one_attempt(client, pre, tdc)
+        assert resp.ok
+        assert captured["n_hints"] == 2
+        ans = json.loads(client.verify.call_args.kwargs["ans"])
+        assert ans == [
+            {"elem_id": 1, "type": "DynAnswerType_POS", "data": "10,20"},
+            {"elem_id": 2, "type": "DynAnswerType_POS", "data": "100,50"},
+        ]
+        assert client.get_image.call_args_list[1].args[0] == "/sprite?x=0"
+
+    def test_ins_elem_mismatch_raises(self, monkeypatch, stub_pow, stub_tdc_url):
+        pre = _make_ins_pre()
+        client = MagicMock()
+        client.get_image.side_effect = [_png_bytes(300, 200), _strip_png()]
+        client.verify.return_value = VerifyResp(ok=True, ticket="T", randstr="R")
+        tdc = _make_tdc()
+
+        monkeypatch.setattr("crack_tcaptcha._legacy.icon_match.match_icons_rotated", lambda _bg, _hints: [(1, 1)])
+
+        with pytest.raises(SolveError, match="expected 2 matches, got 1"):
+            solve_one_attempt(client, pre, tdc)

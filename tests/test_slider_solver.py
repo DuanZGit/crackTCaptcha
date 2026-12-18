@@ -110,3 +110,22 @@ class TestSliderSolver:
         solver = SliderSolver()
         _, _, ncc = solver.solve(bg, fg, elem)
         assert ncc > 0.9, f"NCC too low: {ncc}"
+
+
+def test_pick_slider_piece_prefers_move_cfg_over_first_element():
+    from crack_tcaptcha.models import FgElem
+    from crack_tcaptcha.pipelines.slide import pick_slider_piece
+
+    strip = FgElem(elem_id=3, sprite_pos=(0, 422), size_2d=(672, 32), init_pos=(0, 422))
+    piece = FgElem(
+        elem_id=1,
+        sprite_pos=(140, 490),
+        size_2d=(120, 120),
+        init_pos=(50, 224),
+        move_cfg={"track_limit": "x>=50&&x<=552"},
+    )
+    track = FgElem(elem_id=2, sprite_pos=(0, 490), size_2d=(130, 70), init_pos=(45, 402), type="slider")
+    assert pick_slider_piece([strip, piece, track]) is piece
+    # legacy single-element lists keep working
+    only = FgElem(elem_id=1, sprite_pos=(0, 0), size_2d=(10, 10), init_pos=(0, 0))
+    assert pick_slider_piece([only]) is only

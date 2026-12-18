@@ -186,6 +186,16 @@ src/crack_tcaptcha/
 > macOS 下若首次求解明显慢，通常是 CoreML 后端的图编译开销；
 > 导出 `TCAPTCHA_ORT_BACKEND=cpu` 往往比默认更快。
 
+## 常见问题
+
+### `prehandle failed: HTTP 403`
+
+`prehandle` 参数里的 `js` 路径（如 `/tgJCap.627c7f42.js`）是硬编码的，腾讯换版本后可能与线上不一致；另外部分出口 IP / TLS 指纹会被直接 403。排查顺序：
+
+1. 用浏览器打开目标页面，从网络面板确认当前 `cap_union_prehandle` 请求的 `js` 参数与 `entry_url`
+2. 确认 `--entry-url` 与真实业务页一致（Referer / Origin 会被后端校验）
+3. 若纯 HTTP 仍 403，改用浏览器上下文：在页面内发 prehandle / 下载图片 / 提交 verify，或直接用 Playwright 驱动页面点击
+
 ## 开发
 
 ```bash
